@@ -1,4 +1,4 @@
-const CACHE_NAME = 'speak-or-suffer-v0.2';
+const CACHE_NAME = 'speak-or-suffer-v0.3';
 const OFFLINE_URLS = ['/', '/manifest.webmanifest', '/icons/icon-192.svg', '/icons/icon-512.svg'];
 
 self.addEventListener('install', (event) => {
@@ -21,6 +21,7 @@ self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
   const url = new URL(event.request.url);
   if (url.origin !== self.location.origin) return;
+  if (url.pathname.startsWith('/api/')) return;
 
   event.respondWith(
     fetch(event.request)

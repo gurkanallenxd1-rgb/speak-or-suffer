@@ -8,18 +8,18 @@ export interface BillingProvider {
 }
 
 export class StubBillingProvider implements BillingProvider {
-  readonly id = 'stub-billing-v0.2';
+  readonly id = 'stub-billing-v0.3';
 
   getPlans(): SubscriptionPlan[] {
     return [
       {
         id: 'free',
-        name: 'Demo (v0.2)',
+        name: 'Demo (v0.3)',
         priceMonthlyUsd: 0,
         features: [
+          'Sıkı gramer & alaka doğrulama',
           'Türkçe, Karma & İngilizce modları',
-          'A1–C2 seviye seçimi',
-          '6 robot duygu durumu',
+          'A1–C2 seviye & 6 robot animasyonu',
         ],
         comingSoon: false,
       },

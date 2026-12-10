@@ -12,6 +12,19 @@ export type ProfanityLevel = 0 | 1 | 2 | 3 | 4 | 5;
 
 export type SpeechLanguageMode = 'tr' | 'mixed' | 'en';
 
+export type EvaluationStatus =
+  | 'correct'
+  | 'incorrect'
+  | 'off_topic'
+  | 'turkish_assist'
+  | 'unverified';
+
+export interface WordErrorHighlight {
+  token: string;
+  reasonTr: string;
+  suggestion?: string;
+}
+
 export interface TeacherConfig {
   cefrLevel: CefrLevel;
   profanityLevel: ProfanityLevel;
@@ -31,6 +44,9 @@ export interface DialogueTurn {
   englishText: string;
   turkishExplanation: string;
   correctionTip?: string;
+  correctSentenceEn?: string;
+  evaluationStatus?: EvaluationStatus;
+  highlightedErrors?: WordErrorHighlight[];
   mood: RobotMood;
   timestamp: string;
 }
@@ -39,12 +55,14 @@ export interface SampleReply {
   id: string;
   label: string;
   englishText: string;
-  quality: 'good' | 'sloppy' | 'turkish_assist';
+  quality: 'good' | 'sloppy' | 'turkish_assist' | 'off_topic';
 }
 
 export interface ScenarioStep {
   questionEn: string;
   questionTr: string;
+  expectedKeywords: string[];
+  sampleCorrectEn: string;
 }
 
 export interface DemoScenario {
@@ -54,6 +72,8 @@ export interface DemoScenario {
   cefrLevel: CefrLevel;
   openerEn: string;
   openerTr: string;
+  openerKeywords: string[];
+  openerSampleCorrectEn: string;
   steps: ScenarioStep[];
   sampleReplies: SampleReply[];
 }

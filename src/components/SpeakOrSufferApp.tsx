@@ -9,7 +9,7 @@ import { PixelRobot } from '@/components/robot/PixelRobot';
 import { DEMO_SCENARIOS } from '@/data/scenarios';
 import { defaultBillingProvider } from '@/lib/providers/billing';
 import { defaultSpeechProvider } from '@/lib/providers/speech';
-import { defaultTeacherEngine } from '@/lib/providers/teacher';
+import { defaultApiTeacherEngine, defaultTeacherEngine, TeacherProviderMode } from '@/lib/providers/teacher';
 import {
   DemoScenario,
   DialogueTurn,
@@ -41,6 +41,7 @@ export function SpeakOrSufferApp() {
   const [liveTranscript, setLiveTranscript] = useState('');
   const [statusError, setStatusError] = useState<string | null>(null);
   const [showPlansModal, setShowPlansModal] = useState(false);
+  const [engineMode, setEngineMode] = useState<TeacherProviderMode>('demo');
   const [turns, setTurns] = useState<DialogueTurn[]>([
     {
       id: 'init-1',
@@ -55,7 +56,6 @@ export function SpeakOrSufferApp() {
   const transcriptRef = useRef('');
   const plans = defaultBillingProvider.getPlans();
 
-  // Load persisted speech language preference on mount
   useEffect(() => {
     try {
       const saved = window.localStorage.getItem(SPEECH_LANG_STORAGE_KEY);
@@ -63,7 +63,7 @@ export function SpeakOrSufferApp() {
         setConfig((prev) => ({ ...prev, speechLanguage: saved }));
       }
     } catch {
-      // Ignore storage access errors in restricted environments
+      // Ignore storage errors
     }
 
     return () => {
@@ -77,7 +77,7 @@ export function SpeakOrSufferApp() {
     try {
       window.localStorage.setItem(SPEECH_LANG_STORAGE_KEY, next.speechLanguage);
     } catch {
-      // Ignore storage write errors
+      // Ignore storage errors
     }
   }, []);
 
@@ -103,17 +103,21 @@ export function SpeakOrSufferApp() {
         }),
       };
 
-      setTurns((prev) => [...prev, userTurn]);
+      const nextHistory = [...turns, userTurn];
+      setTurns(nextHistory);
 
       await new Promise((resolve) => setTimeout(resolve, 420));
 
-      const result = await defaultTeacherEngine.evaluateTurn({
-        userText: cleaned,
-        config,
-        scenarioId: activeScenario.id,
-        stepIndex,
-        lastPromptEn,
-      });
+      const { mode: activeMode, output: result } =
+        await defaultApiTeacherEngine.evaluateTurnWithMode({
+          userText: cleaned,
+          config,
+          scenarioId: activeScenario.id,
+          stepIndex,
+          lastPromptEn,
+          history: nextHistory,
+        });
+      setEngineMode(activeMode);
 
       const robotTurn: DialogueTurn = {
         id: `robot-${Date.now()}`,
@@ -121,6 +125,9 @@ export function SpeakOrSufferApp() {
         englishText: result.englishReply,
         turkishExplanation: result.turkishExplanation,
         correctionTip: result.correctionTip,
+        correctSentenceEn: result.correctSentenceEn,
+        evaluationStatus: result.evaluationStatus,
+        highlightedErrors: result.highlightedErrors,
         mood: result.mood,
         timestamp: new Date().toLocaleTimeString('tr-TR', {
           hour: '2-digit',
@@ -146,7 +153,7 @@ export function SpeakOrSufferApp() {
         });
       }
     },
-    [activeScenario.id, config, lastPromptEn, stepIndex]
+    [activeScenario.id, config, lastPromptEn, stepIndex, turns]
   );
 
   const handleToggleMic = () => {
@@ -252,7 +259,7 @@ export function SpeakOrSufferApp() {
                 SPEAK <span className="text-crimson-hot">OR SUFFER</span>
               </h1>
               <p className="truncate text-[10px] font-mono uppercase tracking-wider text-zinc-500">
-                v0.2 • AI Öğretmen
+                v0.3 • {engineMode === 'gemini' ? 'Gemini AI' : engineMode === 'groq' ? 'Groq AI' : 'Demo Mod'}
               </p>
             </div>
           </div>
@@ -290,7 +297,7 @@ export function SpeakOrSufferApp() {
           <div className="absolute top-3 left-4 flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-widest text-zinc-500">
             <Sparkles className="h-3 w-3 text-crimson-hot" />
             <span>
-              {config.cefrLevel} • {langBadgeLabel} • Küfür{' '}
+              {config.cefrLevel} • {langBadgeLabel} • Adım {stepIndex + 1} • Küfür{' '}
               {defaultTeacherEngine.getEffectiveProfanity(
                 config.profanityLevel,
                 config.adultMode
@@ -329,6 +336,10 @@ export function SpeakOrSufferApp() {
             defaultSpeechProvider.unlockAudio();
             void processUserUtterance(txt);
           }}
+          onSpeakText={(txt) => {
+            defaultSpeechProvider.unlockAudio();
+            defaultSpeechProvider.speak(txt, { lang: 'en-US' });
+          }}
           isBusy={isBusy}
         />
 
@@ -358,7 +369,7 @@ export function SpeakOrSufferApp() {
                   Abonelik Planları (Yakında)
                 </h2>
                 <p className="text-xs text-zinc-400">
-                  v0.2 aşamasında ödeme veya ücretli API aktif değildir.
+                  v0.3 aşamasında ödeme veya ücretli API aktif değildir.
                 </p>
               </div>
               <button
