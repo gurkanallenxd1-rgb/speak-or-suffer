@@ -10,15 +10,30 @@ import { DEMO_SCENARIOS } from '@/data/scenarios';
 import { defaultBillingProvider } from '@/lib/providers/billing';
 import { defaultSpeechProvider } from '@/lib/providers/speech';
 import { defaultTeacherEngine } from '@/lib/providers/teacher';
-import { DemoScenario, DialogueTurn, RobotMood, TeacherConfig } from '@/types';
+import {
+  DemoScenario,
+  DialogueTurn,
+  RobotMood,
+  SpeechLanguageMode,
+  TeacherConfig,
+} from '@/types';
+
+const SPEECH_LANG_STORAGE_KEY = 'speak-or-suffer:speech-language';
+
+function isValidSpeechLang(val: string | null): val is SpeechLanguageMode {
+  return val === 'tr' || val === 'mixed' || val === 'en';
+}
 
 export function SpeakOrSufferApp() {
   const [activeScenario, setActiveScenario] = useState<DemoScenario>(DEMO_SCENARIOS[0]);
+  const [stepIndex, setStepIndex] = useState(0);
+  const [lastPromptEn, setLastPromptEn] = useState<string>(DEMO_SCENARIOS[0].openerEn);
   const [config, setConfig] = useState<TeacherConfig>({
     cefrLevel: DEMO_SCENARIOS[0].cefrLevel,
     profanityLevel: 2,
     adultMode: false,
     voiceEnabled: true,
+    speechLanguage: 'mixed',
   });
   const [mood, setMood] = useState<RobotMood>('normal');
   const [isListening, setIsListening] = useState(false);
@@ -40,11 +55,30 @@ export function SpeakOrSufferApp() {
   const transcriptRef = useRef('');
   const plans = defaultBillingProvider.getPlans();
 
+  // Load persisted speech language preference on mount
   useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(SPEECH_LANG_STORAGE_KEY);
+      if (isValidSpeechLang(saved)) {
+        setConfig((prev) => ({ ...prev, speechLanguage: saved }));
+      }
+    } catch {
+      // Ignore storage access errors in restricted environments
+    }
+
     return () => {
       defaultSpeechProvider.stopListening();
       defaultSpeechProvider.cancelSpeech();
     };
+  }, []);
+
+  const handleConfigChange = useCallback((next: TeacherConfig) => {
+    setConfig(next);
+    try {
+      window.localStorage.setItem(SPEECH_LANG_STORAGE_KEY, next.speechLanguage);
+    } catch {
+      // Ignore storage write errors
+    }
   }, []);
 
   const processUserUtterance = useCallback(
@@ -77,6 +111,8 @@ export function SpeakOrSufferApp() {
         userText: cleaned,
         config,
         scenarioId: activeScenario.id,
+        stepIndex,
+        lastPromptEn,
       });
 
       const robotTurn: DialogueTurn = {
@@ -94,10 +130,14 @@ export function SpeakOrSufferApp() {
 
       setTurns((prev) => [...prev, robotTurn]);
       setMood(result.mood);
+      setLastPromptEn(result.englishReply);
+      if (result.shouldAdvanceStep) {
+        setStepIndex(result.nextStepIndex);
+      }
       setIsBusy(false);
 
       if (config.voiceEnabled) {
-        defaultSpeechProvider.speak(result.englishReply, {
+        defaultSpeechProvider.speakSegments(result.speechSegments, {
           rate: result.mood === 'furious' ? 1.12 : 1.0,
           pitch: result.mood === 'furious' ? 0.78 : 0.9,
           onEnd: () => {
@@ -106,7 +146,7 @@ export function SpeakOrSufferApp() {
         });
       }
     },
-    [activeScenario.id, config]
+    [activeScenario.id, config, lastPromptEn, stepIndex]
   );
 
   const handleToggleMic = () => {
@@ -132,31 +172,38 @@ export function SpeakOrSufferApp() {
     setIsListening(true);
     setMood('listening');
 
-    defaultSpeechProvider.startListening({
-      onTranscript: (text, isFinal) => {
-        transcriptRef.current = text;
-        setLiveTranscript(text);
-        if (isFinal && text.trim()) {
+    const recognitionLang = config.speechLanguage === 'tr' ? 'tr-TR' : 'en-US';
+
+    defaultSpeechProvider.startListening(
+      {
+        onTranscript: (text, isFinal) => {
+          transcriptRef.current = text;
+          setLiveTranscript(text);
+          if (isFinal && text.trim()) {
+            setIsListening(false);
+            defaultSpeechProvider.stopListening();
+            transcriptRef.current = '';
+            void processUserUtterance(text);
+          }
+        },
+        onError: (msgTr) => {
+          setStatusError(msgTr);
           setIsListening(false);
-          defaultSpeechProvider.stopListening();
-          transcriptRef.current = '';
-          void processUserUtterance(text);
-        }
+          setMood('angry');
+        },
+        onEnd: () => {
+          setIsListening(false);
+        },
       },
-      onError: (msgTr) => {
-        setStatusError(msgTr);
-        setIsListening(false);
-        setMood('angry');
-      },
-      onEnd: () => {
-        setIsListening(false);
-      },
-    });
+      recognitionLang
+    );
   };
 
   const handleSelectScenario = (scenario: DemoScenario) => {
     defaultSpeechProvider.cancelSpeech();
     setActiveScenario(scenario);
+    setStepIndex(0);
+    setLastPromptEn(scenario.openerEn);
     setConfig((prev) => ({ ...prev, cefrLevel: scenario.cefrLevel }));
     setMood('normal');
     setStatusError(null);
@@ -184,6 +231,13 @@ export function SpeakOrSufferApp() {
       ? 'animate-shake-mild'
       : '';
 
+  const langBadgeLabel =
+    config.speechLanguage === 'tr'
+      ? 'TR'
+      : config.speechLanguage === 'en'
+      ? 'EN'
+      : 'KARMA';
+
   return (
     <div className="min-h-[100dvh] bg-void crt-grid flex flex-col safe-top safe-bottom">
       {/* Header */}
@@ -198,7 +252,7 @@ export function SpeakOrSufferApp() {
                 SPEAK <span className="text-crimson-hot">OR SUFFER</span>
               </h1>
               <p className="truncate text-[10px] font-mono uppercase tracking-wider text-zinc-500">
-                v0.1 Demo • AI Öğretmen
+                v0.2 • AI Öğretmen
               </p>
             </div>
           </div>
@@ -228,7 +282,7 @@ export function SpeakOrSufferApp() {
 
       {/* Main Content */}
       <main className="mx-auto flex w-full max-w-4xl flex-1 flex-col gap-4 px-4 py-4">
-        {/* Robot Stage + Mic (side-by-side on landscape/tablet so mic stays above the fold) */}
+        {/* Robot Stage + Mic */}
         <section
           aria-label="Robot Sahnesi"
           className={`relative flex flex-col sm:flex-row items-center justify-center gap-4 sm:gap-10 rounded-3xl border border-zinc-800/90 bg-gradient-to-b from-obsidian via-obsidian to-void px-4 py-5 shadow-2xl overflow-hidden ${stageShakeClass}`}
@@ -236,7 +290,7 @@ export function SpeakOrSufferApp() {
           <div className="absolute top-3 left-4 flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-widest text-zinc-500">
             <Sparkles className="h-3 w-3 text-crimson-hot" />
             <span>
-              {config.cefrLevel} • Küfür{' '}
+              {config.cefrLevel} • {langBadgeLabel} • Küfür{' '}
               {defaultTeacherEngine.getEffectiveProfanity(
                 config.profanityLevel,
                 config.adultMode
@@ -281,7 +335,7 @@ export function SpeakOrSufferApp() {
         {/* Controls */}
         <ControlDeck
           config={config}
-          onChange={setConfig}
+          onChange={handleConfigChange}
           currentMood={mood}
           onPreviewMood={(nextMood) => {
             setMood(nextMood);
@@ -304,7 +358,7 @@ export function SpeakOrSufferApp() {
                   Abonelik Planları (Yakında)
                 </h2>
                 <p className="text-xs text-zinc-400">
-                  v0.1 aşamasında ödeme veya ücretli API aktif değildir.
+                  v0.2 aşamasında ödeme veya ücretli API aktif değildir.
                 </p>
               </div>
               <button

@@ -1,3 +1,5 @@
+import { SpeechSegment } from '@/types';
+
 export interface SpeechCallbacks {
   onTranscript: (text: string, isFinal: boolean) => void;
   onError: (errorMessageTr: string) => void;
@@ -9,9 +11,16 @@ export interface SpeechProvider {
   isRecognitionSupported(): boolean;
   isSynthesisSupported(): boolean;
   unlockAudio(): void;
-  startListening(callbacks: SpeechCallbacks): void;
+  startListening(callbacks: SpeechCallbacks, lang?: 'en-US' | 'tr-TR'): void;
   stopListening(): void;
-  speak(text: string, options?: { rate?: number; pitch?: number; onEnd?: () => void }): void;
+  speak(
+    text: string,
+    options?: { lang?: 'en-US' | 'tr-TR'; rate?: number; pitch?: number; onEnd?: () => void }
+  ): void;
+  speakSegments(
+    segments: SpeechSegment[],
+    options?: { rate?: number; pitch?: number; onEnd?: () => void }
+  ): void;
   cancelSpeech(): void;
 }
 
@@ -55,10 +64,23 @@ function getRecognitionCtor(): SpeechRecognitionCtor | null {
   return win.SpeechRecognition || win.webkitSpeechRecognition || null;
 }
 
+function pickVoiceForLang(lang: 'en-US' | 'tr-TR'): SpeechSynthesisVoice | null {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return null;
+  const voices = window.speechSynthesis.getVoices();
+  if (!voices || voices.length === 0) return null;
+  const prefix = lang.slice(0, 2).toLowerCase();
+  return (
+    voices.find((v) => v.lang.toLowerCase() === lang.toLowerCase()) ||
+    voices.find((v) => v.lang.toLowerCase().startsWith(prefix)) ||
+    null
+  );
+}
+
 export class WebSpeechProvider implements SpeechProvider {
-  readonly id = 'web-speech-v1';
+  readonly id = 'web-speech-v2';
   private recognition: SpeechRecognitionInstanceLike | null = null;
   private audioUnlocked = false;
+  private playbackToken = 0;
 
   isRecognitionSupported(): boolean {
     return getRecognitionCtor() !== null;
@@ -68,9 +90,6 @@ export class WebSpeechProvider implements SpeechProvider {
     return typeof window !== 'undefined' && 'speechSynthesis' in window;
   }
 
-  /**
-   * iPhone Safari requires a user-gesture-initiated audio/speech call to unlock audio output.
-   */
   unlockAudio(): void {
     if (this.audioUnlocked || !this.isSynthesisSupported()) return;
     try {
@@ -83,7 +102,7 @@ export class WebSpeechProvider implements SpeechProvider {
     }
   }
 
-  startListening(callbacks: SpeechCallbacks): void {
+  startListening(callbacks: SpeechCallbacks, lang: 'en-US' | 'tr-TR' = 'en-US'): void {
     const Ctor = getRecognitionCtor();
     if (!Ctor) {
       callbacks.onError(
@@ -97,7 +116,7 @@ export class WebSpeechProvider implements SpeechProvider {
 
     try {
       const recognition = new Ctor();
-      recognition.lang = 'en-US';
+      recognition.lang = lang;
       recognition.interimResults = true;
       recognition.continuous = false;
       recognition.maxAlternatives = 1;
@@ -146,27 +165,67 @@ export class WebSpeechProvider implements SpeechProvider {
     }
   }
 
-  speak(text: string, options?: { rate?: number; pitch?: number; onEnd?: () => void }): void {
-    if (!this.isSynthesisSupported()) {
+  speak(
+    text: string,
+    options?: { lang?: 'en-US' | 'tr-TR'; rate?: number; pitch?: number; onEnd?: () => void }
+  ): void {
+    this.speakSegments(
+      [{ text, lang: options?.lang ?? 'en-US' }],
+      { rate: options?.rate, pitch: options?.pitch, onEnd: options?.onEnd }
+    );
+  }
+
+  speakSegments(
+    segments: SpeechSegment[],
+    options?: { rate?: number; pitch?: number; onEnd?: () => void }
+  ): void {
+    const valid = segments.filter((s) => s.text.trim().length > 0);
+    if (!this.isSynthesisSupported() || valid.length === 0) {
       options?.onEnd?.();
       return;
     }
 
+    const token = ++this.playbackToken;
     try {
       window.speechSynthesis.cancel();
-      const utterance = new SpeechSynthesisUtterance(text);
-      utterance.lang = 'en-US';
-      utterance.rate = options?.rate ?? 1.02;
-      utterance.pitch = options?.pitch ?? 0.9;
-      utterance.onend = () => options?.onEnd?.();
-      utterance.onerror = () => options?.onEnd?.();
-      window.speechSynthesis.speak(utterance);
     } catch {
-      options?.onEnd?.();
+      // Ignore cancel error
     }
+
+    let index = 0;
+    const speakNext = () => {
+      if (token !== this.playbackToken || index >= valid.length) {
+        if (token === this.playbackToken) {
+          options?.onEnd?.();
+        }
+        return;
+      }
+
+      const segment = valid[index];
+      index += 1;
+
+      try {
+        const utterance = new SpeechSynthesisUtterance(segment.text);
+        utterance.lang = segment.lang;
+        const matchedVoice = pickVoiceForLang(segment.lang);
+        if (matchedVoice) {
+          utterance.voice = matchedVoice;
+        }
+        utterance.rate = options?.rate ?? 1.0;
+        utterance.pitch = options?.pitch ?? 0.9;
+        utterance.onend = () => speakNext();
+        utterance.onerror = () => speakNext();
+        window.speechSynthesis.speak(utterance);
+      } catch {
+        speakNext();
+      }
+    };
+
+    speakNext();
   }
 
   cancelSpeech(): void {
+    this.playbackToken += 1;
     if (this.isSynthesisSupported()) {
       try {
         window.speechSynthesis.cancel();

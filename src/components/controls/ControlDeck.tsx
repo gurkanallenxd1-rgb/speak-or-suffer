@@ -1,9 +1,15 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Flame, ShieldAlert, Volume2, VolumeX } from 'lucide-react';
-import { CEFR_LEVELS, PROFANITY_LABELS } from '@/data/scenarios';
-import { CefrLevel, ProfanityLevel, RobotMood, TeacherConfig } from '@/types';
+import { Flame, Languages, ShieldAlert, Volume2, VolumeX } from 'lucide-react';
+import { CEFR_LEVELS, PROFANITY_LABELS, SPEECH_LANGUAGE_MODES } from '@/data/scenarios';
+import {
+  CefrLevel,
+  ProfanityLevel,
+  RobotMood,
+  SpeechLanguageMode,
+  TeacherConfig,
+} from '@/types';
 
 interface ControlDeckProps {
   config: TeacherConfig;
@@ -31,6 +37,10 @@ export function ControlDeck({
 
   const handleCefrSelect = (cefrLevel: CefrLevel) => {
     onChange({ ...config, cefrLevel });
+  };
+
+  const handleSpeechLanguageSelect = (speechLanguage: SpeechLanguageMode) => {
+    onChange({ ...config, speechLanguage });
   };
 
   const handleProfanitySelect = (level: ProfanityLevel) => {
@@ -63,6 +73,7 @@ export function ControlDeck({
   };
 
   const profInfo = PROFANITY_LABELS[config.profanityLevel];
+  const langInfo = SPEECH_LANGUAGE_MODES.find((m) => m.value === config.speechLanguage);
 
   return (
     <section
@@ -105,6 +116,39 @@ export function ControlDeck({
             <ShieldAlert className="h-3.5 w-3.5" />
             <span>18+ Küfürlü Mod: {config.adultMode ? 'AÇIK' : 'KAPALI'}</span>
           </button>
+        </div>
+      </div>
+
+      {/* Speech Language Mode Selector */}
+      <div className="mt-4">
+        <div className="flex items-center justify-between mb-2">
+          <span className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-300">
+            <Languages className="h-3.5 w-3.5 text-crimson-hot" />
+            <span>Konuşma Dili</span>
+          </span>
+          <span className="text-[11px] font-mono text-zinc-400">
+            {langInfo?.descTr}
+          </span>
+        </div>
+        <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="Konuşma Dili">
+          {SPEECH_LANGUAGE_MODES.map((mode) => {
+            const active = config.speechLanguage === mode.value;
+            return (
+              <button
+                key={mode.value}
+                type="button"
+                onClick={() => handleSpeechLanguageSelect(mode.value)}
+                aria-pressed={active}
+                className={`rounded-lg border py-2 text-xs font-semibold transition-all touch-manipulation ${
+                  active
+                    ? 'border-crimson bg-crimson text-white shadow-[0_0_12px_rgba(225,29,72,0.45)]'
+                    : 'border-zinc-800 bg-graphite text-zinc-400 hover:border-zinc-600 hover:text-zinc-200'
+                }`}
+              >
+                {mode.label}
+              </button>
+            );
+          })}
         </div>
       </div>
 
@@ -220,7 +264,7 @@ export function ControlDeck({
               </h3>
             </div>
             <p className="text-sm text-zinc-300 leading-relaxed">
-              3–5 arası küfür seviyeleri yetişkinlere yönelik sert argo ve küfürlü İngilizce tepkiler içerir. Devam etmek için 18 yaşından büyük olduğunu onayla.
+              3–5 arası küfür seviyeleri yetişkinlere yönelik sert argo ve küfürlü İngilizce/Türkçe tepkiler içerir. Devam etmek için 18 yaşından büyük olduğunu onayla.
             </p>
             <div className="mt-5 flex gap-2 justify-end">
               <button

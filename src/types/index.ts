@@ -10,11 +10,19 @@ export type CefrLevel = 'A1' | 'A2' | 'B1' | 'B2' | 'C1' | 'C2';
 
 export type ProfanityLevel = 0 | 1 | 2 | 3 | 4 | 5;
 
+export type SpeechLanguageMode = 'tr' | 'mixed' | 'en';
+
 export interface TeacherConfig {
   cefrLevel: CefrLevel;
   profanityLevel: ProfanityLevel;
   adultMode: boolean;
   voiceEnabled: boolean;
+  speechLanguage: SpeechLanguageMode;
+}
+
+export interface SpeechSegment {
+  text: string;
+  lang: 'en-US' | 'tr-TR';
 }
 
 export interface DialogueTurn {
@@ -31,7 +39,12 @@ export interface SampleReply {
   id: string;
   label: string;
   englishText: string;
-  quality: 'good' | 'sloppy' | 'terrible';
+  quality: 'good' | 'sloppy' | 'turkish_assist';
+}
+
+export interface ScenarioStep {
+  questionEn: string;
+  questionTr: string;
 }
 
 export interface DemoScenario {
@@ -41,6 +54,7 @@ export interface DemoScenario {
   cefrLevel: CefrLevel;
   openerEn: string;
   openerTr: string;
+  steps: ScenarioStep[];
   sampleReplies: SampleReply[];
 }
 

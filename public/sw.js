@@ -1,4 +1,4 @@
-const CACHE_NAME = 'speak-or-suffer-v0.1';
+const CACHE_NAME = 'speak-or-suffer-v0.2';
 const OFFLINE_URLS = ['/', '/manifest.webmanifest', '/icons/icon-192.svg', '/icons/icon-512.svg'];
 
 self.addEventListener('install', (event) => {
