@@ -1,0 +1,71 @@
+name: Apply Update ZIP
+on:
+  push:
+    branches: [main]
+    paths: ['updates/*.zip']
+permissions:
+  contents: write
+concurrency:
+  group: apply-update-zip
+  cancel-in-progress: false
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate and extract
+        run: |
+          python3 - <<'PY'
+          import pathlib, zipfile, stat
+          root = pathlib.Path.cwd()
+          archives = sorted(pathlib.Path('updates').glob('*.zip'))
+          if not archives:
+              raise SystemExit('No archive')
+          for archive in archives:
+              with zipfile.ZipFile(archive) as z:
+                  entries = [m for m in z.infolist() if not m.is_dir()]
+                  prefix = 'speak-or-suffer/'
+                  strip = all(m.filename.startswith(prefix) for m in entries)
+                  seen = set()
+                  if sum(m.file_size for m in entries) > 50_000_000:
+                      raise SystemExit('Archive too large')
+                  for m in entries:
+                      raw = m.filename
+                      rel = raw[len(prefix):] if strip else raw
+                      p = pathlib.PurePosixPath(rel)
+                      if not rel or p.is_absolute() or '\\' in raw or ':' in raw or '..' in raw.split('/') or stat.S_ISLNK(m.external_attr >> 16):
+                          raise SystemExit('Unsafe path')
+                      if not p.parts or p.parts[0] not in {'src','public','package.json','package-lock.json','README.md','tsconfig.json','next.config.mjs','tailwind.config.ts','postcss.config.js','.eslintrc.json'}:
+                          raise SystemExit('Disallowed path: '+rel)
+                      if any(x in {'.git','.github','node_modules','.next'} for x in p.parts) or p in seen:
+                          raise SystemExit('Forbidden or duplicate path')
+                      seen.add(p)
+                      dest = root / p
+                      if not dest.resolve().is_relative_to(root) or any(x.is_symlink() for x in [dest,*dest.parents]):
+                          raise SystemExit('Unsafe destination')
+                      dest.parent.mkdir(parents=True,exist_ok=True)
+                      dest.write_bytes(z.read(m))
+              archive.unlink()
+          PY
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+      - name: Commit verified update
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ACTOR: ${{ github.actor }}
+          ACTOR_ID: ${{ github.actor_id }}
+        run: |
+          git config user.name "$ACTOR"
+          git config user.email "$ACTOR_ID+$ACTOR@users.noreply.github.com"
+          git add -A -- src public package.json package-lock.json updates
+          git diff --cached --quiet && exit 0
+          git commit -m "chore: apply verified update archive"
+          git -c http.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)" push origin HEAD:main
